@@ -344,6 +344,35 @@
 
   .product-card:hover .card-media img { transform: scale(1.04); }
 
+  /* Verso: aparece ao passar o mouse (só quando o produto tem foto 2) */
+  .card-media .card-verso {
+    position: absolute; inset: 0;
+    opacity: 0;
+    transition: opacity 0.5s ease, transform 0.7s cubic-bezier(0.2,0,0.2,1);
+  }
+  .product-card:hover .card-media .card-verso { opacity: 1; }
+
+  /* Marcador discreto de que há mais de uma foto */
+  .card-media .card-mais {
+    position: absolute; right: 8px; bottom: 8px;
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.9);
+    box-shadow: 0 0 0 1px rgba(17,17,17,0.18), -10px 0 0 rgba(255,255,255,0.45);
+    pointer-events: none;
+    opacity: 0.85;
+  }
+
+  /* No celular não existe hover: alterna sozinho em quem tem verso */
+  @media (hover: none) {
+    .product-card .card-media .card-verso { animation: cardFlip 7s ease-in-out infinite; }
+    @keyframes cardFlip {
+      0%, 42% { opacity: 0; }
+      50%, 92% { opacity: 1; }
+      100% { opacity: 0; }
+    }
+  }
+
   .card-meta { padding-top: 12px; }
 
   .card-brand {
@@ -438,11 +467,59 @@
     .modal { grid-template-columns: 1fr; }
   }
 
+  /* Galeria do modal: foto + navegação quando há verso */
+  .modal-gallery { position: relative; background: var(--paper-soft); }
+
   .modal-img {
     width: 100%; aspect-ratio: 3/4;
     object-fit: cover;
     background: var(--paper-soft);
+    display: block;
   }
+
+  .gal-nav {
+    position: absolute; top: 50%;
+    transform: translateY(-50%);
+    width: 34px; height: 34px;
+    background: rgba(255,255,255,0.92);
+    border: 1px solid var(--line);
+    color: var(--ink);
+    font-size: 15px; line-height: 1;
+    cursor: pointer;
+    display: none;
+    align-items: center; justify-content: center;
+    transition: all 0.18s;
+  }
+  .gal-nav:hover { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .gal-prev { left: 10px; }
+  .gal-next { right: 10px; }
+  .modal-gallery.tem-verso .gal-nav { display: flex; }
+
+  .gal-dots {
+    position: absolute; left: 0; right: 0; bottom: 12px;
+    display: none; justify-content: center; gap: 7px;
+  }
+  .modal-gallery.tem-verso .gal-dots { display: flex; }
+
+  .gal-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: rgba(255,255,255,0.75);
+    box-shadow: 0 0 0 1px rgba(17,17,17,0.22);
+    border: none; padding: 0; cursor: pointer;
+    transition: background 0.18s;
+  }
+  .gal-dot.active { background: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+
+  .gal-label {
+    position: absolute; top: 12px; left: 12px;
+    background: rgba(255,255,255,0.92);
+    border: 1px solid var(--line);
+    font-size: 9px; letter-spacing: 0.18em;
+    text-transform: uppercase; color: var(--ink-soft);
+    padding: 4px 9px;
+    display: none;
+  }
+  .modal-gallery.tem-verso .gal-label { display: block; }
 
   .modal-content { padding: 40px 36px; display: flex; flex-direction: column; }
 
@@ -875,7 +952,13 @@ src="https://www.facebook.com/tr?id=1559873742409715&ev=PageView&noscript=1"
 <!-- MODAL PRODUTO -->
 <div class="modal-overlay" id="modalOverlay" onclick="closeModalOutside(event)">
   <div class="modal" id="modal">
-    <img class="modal-img" id="modalImg" src="" alt="">
+    <div class="modal-gallery" id="modalGallery">
+      <img class="modal-img" id="modalImg" src="" alt="">
+      <span class="gal-label" id="galLabel">Frente</span>
+      <button class="gal-nav gal-prev" onclick="galAnterior()" aria-label="Foto anterior">‹</button>
+      <button class="gal-nav gal-next" onclick="galProxima()" aria-label="Próxima foto">›</button>
+      <div class="gal-dots" id="galDots"></div>
+    </div>
     <div class="modal-content">
       <div class="modal-name" id="modalName"></div>
       <div class="modal-cat" id="modalCat"></div>
@@ -1122,14 +1205,17 @@ function processRows(rows) {
     const tam   = get(row, 'tamanho');
     const preco = get(row, 'pre');
     const foto  = get(row, 'foto');
+    // Coluna "Foto 2 (Link drive)" — verso do produto, quando existir
+    const foto2 = get(row, 'foto 2') || get(row, 'foto2');
 
     if (!nome || !foto) continue;
 
     // Agrupa por foto (mesmo produto, tamanhos diferentes)
     const key = foto;
     if (!produtos[key]) {
-      produtos[key] = { id, nome, cat, marca, cor, preco, foto, tamanhos: [] };
+      produtos[key] = { id, nome, cat, marca, cor, preco, foto, foto2, tamanhos: [] };
     }
+    if (!produtos[key].foto2 && foto2) produtos[key].foto2 = foto2;
     if (tam && !produtos[key].tamanhos.includes(tam)) {
       produtos[key].tamanhos.push(tam);
     }
@@ -1365,6 +1451,7 @@ function renderProducts() {
     <article class="product-card" onclick="openModal(${i})" style="animation: fadeIn 0.4s ease ${(i % 12) * 0.03}s both">
       <div class="card-media">
         <img src="${getDriveThumb(p.foto)}" data-src="${p.foto}" alt="${p.marca || p.cat}" loading="lazy" decoding="async" onerror="imgFallback(this)">
+        ${p.foto2 ? `<img class="card-verso" src="${getDriveThumb(p.foto2)}" data-src="${p.foto2}" alt="" loading="lazy" decoding="async" onerror="this.remove()"><span class="card-mais"></span>` : ''}
       </div>
       <div class="card-meta">
         <div class="card-brand">${p.marca || p.cat}</div>
@@ -1377,17 +1464,57 @@ function renderProducts() {
   }).join('');
 }
 
+// ── GALERIA DO MODAL (frente / verso) ────────────────────────────
+let galFotos = [];
+let galIndice = 0;
+
+const GAL_ROTULOS = ['Frente', 'Verso'];
+
+function galMontar(p) {
+  galFotos = [p.foto, p.foto2].filter(Boolean);
+  galIndice = 0;
+
+  const wrap = document.getElementById('modalGallery');
+  const dots = document.getElementById('galDots');
+
+  wrap.classList.toggle('tem-verso', galFotos.length > 1);
+
+  dots.innerHTML = galFotos.length > 1
+    ? galFotos.map((_, i) =>
+        `<button class="gal-dot${i === 0 ? ' active' : ''}" onclick="galIr(${i})" aria-label="Foto ${i + 1}"></button>`
+      ).join('')
+    : '';
+
+  galIr(0);
+}
+
+function galIr(i) {
+  if (!galFotos.length) return;
+  galIndice = (i + galFotos.length) % galFotos.length;
+
+  const mImg = document.getElementById('modalImg');
+  mImg.dataset.step = 0;
+  mImg.dataset.src = galFotos[galIndice];
+  mImg.onerror = () => imgFallback(mImg);
+  mImg.src = getDriveThumb(galFotos[galIndice]);
+
+  document.getElementById('galLabel').textContent =
+    GAL_ROTULOS[galIndice] || `Foto ${galIndice + 1}`;
+
+  document.querySelectorAll('.gal-dot').forEach((d, n) =>
+    d.classList.toggle('active', n === galIndice));
+}
+
+function galProxima() { galIr(galIndice + 1); }
+function galAnterior() { galIr(galIndice - 1); }
+
 // ── MODAL ────────────────────────────────────────────────────────
 function openModal(idx) {
   currentProduct = filteredProducts[idx];
   currentQty = 1;
   currentSize = null;
 
-  const mImg = document.getElementById('modalImg');
-  mImg.dataset.step = 0;
-  mImg.dataset.src = currentProduct.foto;
-  mImg.onerror = () => imgFallback(mImg);
-  mImg.src = getDriveThumb(currentProduct.foto);
+  galMontar(currentProduct);
   document.getElementById('modalName').textContent = currentProduct.marca || currentProduct.cat;
   document.getElementById('modalCat').textContent = currentProduct.cat;
   document.getElementById('modalCor').innerHTML = currentProduct.cor
@@ -1637,7 +1764,12 @@ function bfVerOfertas() {
 }
 
 // ── INIT ─────────────────────────────────────────────────────────
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { closeModal(); return; }
+  if (!document.getElementById('modalOverlay').classList.contains('open')) return;
+  if (e.key === 'ArrowRight') galProxima();
+  if (e.key === 'ArrowLeft')  galAnterior();
+});
 
 bfAtualizar();
 setInterval(bfAtualizar, 1000);
